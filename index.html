@@ -95,6 +95,11 @@ body.study-open{overflow:hidden}body.study-open #main,body.study-open footer{vis
 .study-pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0}.study-pagination button{flex:1}.study-pagination span{white-space:nowrap;font-size:13px;color:#687384}
 @media(max-width:650px){.study-shell{padding:16px 13px 30px}.study-hero{padding:20px 17px}.study-hero h1{font-size:23px}.study-grid{grid-template-columns:1fr}.study-article{padding:20px 17px}.study-article h1{font-size:23px}.study-body{font-size:16px}#studySearch{flex-basis:68%;min-width:120px}#studyGroup{max-width:none;flex:1}.study-search-row{gap:7px}.study-card{min-height:80px}}
 </style>
+
+<style id="wrongHistoryStyles">
+.wronglog-hero h1{font-size:26px}.wronglog-list{display:grid;gap:12px}.wronglog-card{padding:17px 20px}.wronglog-top{margin-bottom:10px;flex-wrap:wrap}.wronglog-card h3{font-size:17px;line-height:1.65;overflow-wrap:anywhere}.wronglog-status{border-radius:6px;padding:4px 8px;font-size:12px;font-weight:650;white-space:nowrap}.wronglog-status.mastered{background:#e7f5eb;color:#17653c}.wronglog-status.pending{background:#fff0ef;color:#b73738}.wronglog-answers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:13px 0}.wronglog-answers>div{background:#f5f7fb;border-radius:9px;padding:10px;min-width:0}.wronglog-answers span{display:block;font-size:12px;color:#687384;margin-bottom:4px}.wronglog-answers b{display:block;font-size:17px;overflow-wrap:anywhere}.wronglog-correct{color:#16744b}.wronglog-detail{margin:12px 0 15px;border:1px solid #dce2eb;border-radius:9px;overflow:hidden}.wronglog-detail summary{padding:11px 13px;color:#234e9e;font-size:14px;font-weight:650;cursor:pointer}.wronglog-explanation{padding:0 13px 10px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}.wronglog-explanation p{margin:8px 0}
+@media(max-width:700px){.wronglog-card{padding:15px}.wronglog-answers>div{padding:8px}.wronglog-answers b{font-size:15px}.wronglog-hero h1{font-size:24px}}
+</style>
 </head>
 <body><header><div class="top"><button id="homeBtn" class="wordmark" aria-label="返回题库首页"><span class="mark">习</span><span>习思想期末刷题</span></button><div class="review-tools"><button id="cloudBtn" class="button cloud-control" type="button" aria-label="云端同步与账户">☁ 连接中</button><button id="reviewToggle" class="button review-toggle" type="button" aria-expanded="false" aria-controls="reviewPanel">复习资料</button></div></div></header>
 <main id="main" aria-live="polite"></main>
@@ -114,9 +119,20 @@ const deviceId=(()=>{try{let id=localStorage.getItem(storageKey+"device");if(!id
 function stamp(){saved.clock=Math.max(Date.now(),(Number(saved.clock)||0)+1);return String(saved.clock).padStart(16,"0")+"-"+deviceId}
 function newer(a,b){return String(a||"")>String(b||"")}
 const clone=x=>JSON.parse(JSON.stringify(x));
+function recoverOldWrong(state,attempts){
+ const signatures=new Set(Object.values(attempts).filter(Boolean).map(r=>[r.qid,Number(r.time)||0,String(r.answer||"")].join("|")));
+ for(const [qid,r] of Object.entries(state?.history||{})){
+  if(!byId[qid]||!r||r.correct!==false)continue;
+  const signature=[qid,Number(r.time)||0,String(r.answer||"")].join("|");
+  if((r.stamp&&attempts[r.stamp])||signatures.has(signature))continue;
+  const key=r.stamp||"legacy:"+signature;
+  attempts[key]={...r,qid,correct:false,stamp:key,source:"legacy"};signatures.add(signature);
+ }
+}
 function merge(a,b){
  a=a||blank(); b=b||blank();
  const out={history:{...a.history},sessions:{...a.sessions},attempts:{...a.attempts,...b.attempts},last:a.last,lastStamp:a.lastStamp||"",clock:Math.max(Number(a.clock)||0,Number(b.clock)||0)};
+ recoverOldWrong(a,out.attempts);recoverOldWrong(b,out.attempts);
  for(const [id,item] of Object.entries(b.history||{})){const old=out.history[id];if(byId[id]&&item&&(!old||newer(item.stamp,old.stamp)))out.history[id]=item;}
  for(const [id,item] of Object.entries(b.sessions||{})){
   if(!item||!Array.isArray(item.ids)||!item.ids.length||!item.ids.every(q=>byId[q]))continue;
@@ -144,8 +160,8 @@ function merge(a,b){
 function keep(){if(!owner)return;try{localStorage.setItem(storageKey+owner,JSON.stringify(saved))}catch{window.QuizCloud?.storageError()}}
 function stable(x){if(x===null||typeof x!=="object")return JSON.stringify(x);if(Array.isArray(x))return "["+x.map(stable).join(",")+"]";return "{"+Object.keys(x).sort().map(k=>JSON.stringify(k)+":"+stable(x[k])).join(",")+"}"}
 function switchOwner(uid){owner=uid;editing=!!uid;saved=blank();current=null;close();if(uid){try{const raw=JSON.parse(localStorage.getItem(storageKey+uid)||"null");if(raw?.history&&raw?.sessions)saved=merge(blank(),raw)}catch{}}home()}
-function mergeRemote(remote){const next=merge(saved,remote);if(stable(next)===stable(saved))return false;const id=current?.id;saved=next;keep();if(id&&saved.sessions[id]){current=saved.sessions[id];render()}else if(!current){const y=window.scrollY;home();window.scrollTo(0,y)}return true}
-let current=null, filter="all", homeFilter="all", navOpen=false;
+function mergeRemote(remote){const next=merge(saved,remote);if(stable(next)===stable(saved))return false;const id=current?.id;saved=next;keep();if(id&&saved.sessions[id]){current=saved.sessions[id];render()}else if(!current){const y=window.scrollY;if(screen==="wronglog")wrongHistory(false);else home();window.scrollTo(0,y)}return true}
+let current=null, filter="all", homeFilter="all", navOpen=false, screen="home", wrongLogFilter="all", wrongLogPage=0;
 const main=document.querySelector("#main");
 const H=(value)=>String(value??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
 const correct=(q,v)=>q.answer===(v||"");
@@ -153,22 +169,51 @@ const persist=()=>{if(current){saved.sessions[current.id]=current;saved.last=cur
 const unique=(ids)=>[...new Set(ids)].filter(id=>byId[id]);
 const countGroup=(g)=>g.questions.filter(q=>saved.history[q.id]).length;
 const getWrong=()=>all.filter(q=>saved.history[q.id]&&!saved.history[q.id].correct);
-function setSession(s){current=s;saved.last=s.id;saved.sessions[s.id]=s;persist();}
+function setSession(s){screen="quiz";current=s;saved.last=s.id;saved.sessions[s.id]=s;persist();}
 function home(){
- current=null;
+ screen="home";current=null;
  const visited=all.filter(q=>saved.history[q.id]).length;
  const wrong=getWrong().length;
+ const wrongHistoryCount=wrongEvents().length;
  let last=saved.sessions[saved.last];
  if(last&&last.ids.some(id=>!byId[id]))last=null;
  const renderGroup=g=>{let done=countGroup(g);return '<button class="card cardbutton" data-act="choose" data-id="'+g.id+'"><h3>'+H(g.name)+'</h3><div class="meta"><span class="muted">'+g.questions.length+' 题 · '+g.questions.filter(q=>q.type==="single").length+' 单选 / '+g.questions.filter(q=>q.type==="multi").length+' 多选</span><span class="small">'+done+'/'+g.questions.length+'</span></div><div class="bar"><i style="width:'+100*done/g.questions.length+'%"></i></div></button>'};
- main.innerHTML='<section class="hero"><h1>习思想 · 选择题题库</h1><p>作业原题、模拟卷与三年真题。全部 282 题均配有解析。</p><div class="metrics"><div class="metric"><b>282</b><span>总题量</span></div><div class="metric"><b>'+visited+'</b><span>已练习</span></div><div class="metric"><b>'+wrong+'</b><span>待巩固错题</span></div></div><div class="bar"><i style="width:'+100*visited/282+'%"></i></div></section><section class="section"><h2>复习资料</h2><div class="cards"><button class="card cardbutton study-entry" type="button" data-study-page="0"><span class="study-icon">知</span><h3>知识点复习</h3><div class="meta"><span class="muted">导论至第十七章 · 分章阅读</span><span class="study-arrow">›</span></div></button><button class="card cardbutton study-entry" type="button" data-study-page="1"><span class="study-icon gold">背</span><h3>大题背诵</h3><div class="meta"><span class="muted">重点专题、补充问答、历年大题 · 113 项</span><span class="study-arrow">›</span></div></button></div></section><section class="section"><h2>开始复习</h2><div class="actionrow">'+(last&&!last.submitted?'<button class="button primary" data-act="resume">继续上次练习</button>':'')+'<button class="button '+(last&&!last.submitted?'':'primary')+'" data-act="choose" data-id="all">全部 282 题</button><button class="button" data-act="choose" data-id="wrong" '+(wrong?'':'disabled')+'>错题重练（'+wrong+'）</button><button class="button" data-act="random">随机 20 题</button></div></section><section><div class="filter"><button class="button '+(homeFilter==="all"?"active":"")+'" data-act="homefilter" data-id="all">全部</button><button class="button '+(homeFilter==="exam"?"active":"")+'" data-act="homefilter" data-id="exam">模拟与真题</button><button class="button '+(homeFilter==="homework"?"active":"")+'" data-act="homefilter" data-id="homework">章节作业</button></div>'+(homeFilter!=="homework"?'<div class="section"><h2>模拟与历年真题</h2><div class="cards">'+groups.filter(g=>g.kind==="exam").map(renderGroup).join("")+'</div></div>':'')+(homeFilter!=="exam"?'<div class="section"><h2>18 个章节 · 学习通作业</h2><div class="cards">'+groups.filter(g=>g.kind==="homework").map(renderGroup).join("")+'</div></div>':'')+'</section>';
+ main.innerHTML='<section class="hero"><h1>习思想 · 选择题题库</h1><p>作业原题、模拟卷与三年真题。全部 282 题均配有解析。</p><div class="metrics"><div class="metric"><b>282</b><span>总题量</span></div><div class="metric"><b>'+visited+'</b><span>已练习</span></div><div class="metric"><b>'+wrong+'</b><span>待巩固错题</span></div></div><div class="bar"><i style="width:'+100*visited/282+'%"></i></div></section><section class="section"><h2>复习资料</h2><div class="cards"><button class="card cardbutton study-entry" type="button" data-study-page="0"><span class="study-icon">知</span><h3>知识点复习</h3><div class="meta"><span class="muted">导论至第十七章 · 分章阅读</span><span class="study-arrow">›</span></div></button><button class="card cardbutton study-entry" type="button" data-study-page="1"><span class="study-icon gold">背</span><h3>大题背诵</h3><div class="meta"><span class="muted">重点专题、补充问答、历年大题 · 113 项</span><span class="study-arrow">›</span></div></button></div></section><section class="section"><h2>开始复习</h2><div class="actionrow">'+(last&&!last.submitted?'<button class="button primary" data-act="resume">继续上次练习</button>':'')+'<button class="button '+(last&&!last.submitted?'':'primary')+'" data-act="choose" data-id="all">全部 282 题</button><button class="button" data-act="choose" data-id="wrong" '+(wrong?'':'disabled')+'>错题重练（'+wrong+'）</button><button class="button" data-act="random">随机 20 题</button><button class="button" data-act="wronglog">历史错题记录（'+wrongHistoryCount+' 次）</button></div></section><section><div class="filter"><button class="button '+(homeFilter==="all"?"active":"")+'" data-act="homefilter" data-id="all">全部</button><button class="button '+(homeFilter==="exam"?"active":"")+'" data-act="homefilter" data-id="exam">模拟与真题</button><button class="button '+(homeFilter==="homework"?"active":"")+'" data-act="homefilter" data-id="homework">章节作业</button></div>'+(homeFilter!=="homework"?'<div class="section"><h2>模拟与历年真题</h2><div class="cards">'+groups.filter(g=>g.kind==="exam").map(renderGroup).join("")+'</div></div>':'')+(homeFilter!=="exam"?'<div class="section"><h2>18 个章节 · 学习通作业</h2><div class="cards">'+groups.filter(g=>g.kind==="homework").map(renderGroup).join("")+'</div></div>':'')+'</section>';
  window.scrollTo(0,0);
 }
+
+function wrongEvents(){
+ const attempts={...saved.attempts};recoverOldWrong(saved,attempts);
+ const rows=Object.entries(attempts).filter(([key,r])=>r&&r.correct===false&&byId[r.qid]).map(([key,r])=>({...r,key}));
+ rows.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0)||String(a.key).localeCompare(String(b.key)));
+ const counts={};
+ for(const r of rows){counts[r.qid]=(counts[r.qid]||0)+1;r.occurrence=counts[r.qid]}
+ return rows.reverse();
+}
+function wrongHistory(scroll=true){
+ screen="wronglog";current=null;
+ const rows=wrongEvents(),distinct=unique(rows.map(r=>r.qid)).length,counts={};
+ for(const row of rows)counts[row.qid]=(counts[row.qid]||0)+1;
+ const isMastered=r=>saved.history[r.qid]?.correct===true;
+ const matches=rows.filter(r=>wrongLogFilter==="all"||wrongLogFilter==="pending"&&!isMastered(r)||wrongLogFilter==="mastered"&&isMastered(r)||wrongLogFilter==="answered"&&!!r.answer||wrongLogFilter==="blank"&&!r.answer);
+ const pageSize=30,totalPages=Math.max(1,Math.ceil(matches.length/pageSize));wrongLogPage=Math.max(0,Math.min(wrongLogPage,totalPages-1));
+ const timeText=t=>{const n=Number(t)||0;if(!n)return "时间未知";return new Date(n).toLocaleString("zh-CN",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false})};
+ const fmtAnswer=(q,v)=>v?q.options.filter(o=>v.includes(o.letter)).map(o=>o.letter+". "+o.text).join("；")||v:"未作答";
+ const renderItem=r=>{
+  const q=byId[r.qid],mastered=isMastered(r),state=mastered?"已答对":"待巩固";
+  return '<article class="card wronglog-card"><div class="rowline wronglog-top"><div class="small">'+H(timeText(r.time))+' · '+H(q.group)+' · 第 '+r.occurrence+' 次错误</div><span class="wronglog-status '+(mastered?"mastered":"pending")+'">'+state+'</span></div><h3>'+H(q.stem)+'</h3><div class="wronglog-answers"><div><span>当时作答</span><b class="danger">'+H(r.answer||"未作答")+'</b></div><div><span>正确答案</span><b class="wronglog-correct">'+H(q.answer)+'</b></div><div><span>累计错误</span><b>'+counts[r.qid]+' 次</b></div></div><details class="wronglog-detail"><summary>查看答案内容与解析</summary><div class="wronglog-explanation"><p><strong>当时答案：</strong>'+H(fmtAnswer(q,r.answer||""))+'</p><p><strong>正确答案：</strong>'+H(fmtAnswer(q,q.answer))+'</p><p>'+H(q.explanation)+'</p></div></details><button class="button subtle" data-act="historyone" data-id="'+H(q.id)+'">重练这道题</button></article>';
+ };
+ const filters=[["all","全部记录"],["pending","待巩固"],["mastered","后来答对"],["answered","仅答错"],["blank","仅未答"]];
+ main.innerHTML='<div class="quiztop"><div><h2>历史错题记录</h2><div class="small">每次错误单独保存，后来答对也保留。</div></div><button class="button" data-act="home">返回题库</button></div><section class="hero wronglog-hero"><h1>累计 '+rows.length+' 次错误</h1><div class="metrics"><div class="metric"><b>'+distinct+'</b><span>涉及题目</span></div><div class="metric"><b>'+getWrong().length+'</b><span>待巩固题目</span></div><div class="metric"><b>'+rows.filter(isMastered).length+'</b><span>后来答对的记录</span></div></div></section><section class="section"><div class="actionrow"><button class="button primary" data-act="historyretry" '+(distinct?"":"disabled")+'>重练全部历史错题（'+distinct+' 道）</button></div><div class="filter">'+filters.map(([id,label])=>'<button class="button '+(wrongLogFilter===id?"active":"")+'" data-act="wronglogfilter" data-id="'+id+'">'+label+'</button>').join("")+'</div><p class="muted">共 '+matches.length+' 条记录 · 最新在前</p><div class="wronglog-list">'+(matches.length?matches.slice(wrongLogPage*pageSize,(wrongLogPage+1)*pageSize).map(renderItem).join(""):'<div class="card empty">暂无符合条件的历史错题。</div>')+'</div>'+(totalPages>1?'<div class="nav"><button class="button" data-act="wronglogpage" data-id="-1" '+(wrongLogPage===0?"disabled":"")+'>上一页</button><div class="small" style="align-self:center;white-space:nowrap">'+(wrongLogPage+1)+' / '+totalPages+'</div><button class="button" data-act="wronglogpage" data-id="1" '+(wrongLogPage===totalPages-1?"disabled":"")+'>下一页</button></div>':'')+'</section>';
+ if(scroll)window.scrollTo(0,0);
+}
+
 function modal(title,html){document.querySelector(".dialogbg")?.remove();const node=document.createElement("div");node.className="dialogbg";node.innerHTML='<section class="dialog" role="dialog" aria-modal="true"><h2>'+H(title)+'</h2>'+html+'</section>';document.body.append(node);node.querySelector("button")?.focus();}
 const close=()=>document.querySelector(".dialogbg")?.remove();
 function groupSpec(id){
  if(id==="all")return {name:"全部选择题",ids:all.map(q=>q.id)};
  if(id==="wrong")return {name:"错题重练",ids:getWrong().map(q=>q.id)};
+ if(id==="history")return {name:"历史错题重练",ids:unique(wrongEvents().map(r=>r.qid))};
  if(id==="random"){let ids=all.map(q=>q.id);for(let i=ids.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}return {name:"随机 20 题",ids:ids.slice(0,20)};}
  const g=groups.find(g=>g.id===id);return {name:g.name,ids:g.questions.map(q=>q.id),note:g.note};
 }
@@ -176,8 +221,8 @@ function choose(id){const g=groupSpec(id);if(!g.ids.length)return;let session=sa
 function start(id,mode,idsOverride=null,nameOverride=null){let g=groupSpec(id),ids=unique(idsOverride||g.ids);if(!ids.length)return;close();setSession({id,ids,name:nameOverride||g.name,mode,index:0,answers:{},checked:{},answerStamp:{},run:stamp(),indexStamp:stamp(),submitted:false});filter="all";navOpen=false;render(true);}
 function visibleIds(){if(!current.submitted||filter==="all")return current.ids;return current.ids.filter(id=>!correct(byId[id],current.answers[id]));}
 function reviewed(q){return current.submitted||!!current.checked[q.id];}
-function record(q){const mark=stamp();const row={qid:q.id,correct:correct(q,current.answers[q.id]),answer:current.answers[q.id]||"",time:Date.now(),stamp:mark};saved.history[q.id]=row;saved.attempts[mark]=row;}
-function submit(){for(const id of current.ids)record(byId[id]);current.submitted=true;current.submittedStamp=stamp();filter="all";current.index=0;current.indexStamp=stamp();persist();close();render(true);}
+function record(q,source="check"){const mark=stamp();const row={qid:q.id,correct:correct(q,current.answers[q.id]),answer:current.answers[q.id]||"",time:Date.now(),stamp:mark,run:current.run,source};saved.history[q.id]=row;saved.attempts[mark]=row;}
+function submit(){for(const id of current.ids){if(!current.checked[id])record(byId[id],"submit");}current.submitted=true;current.submittedStamp=stamp();filter="all";current.index=0;current.indexStamp=stamp();persist();close();render(true);}
 function navigate(target){const allowed=visibleIds();if(!allowed.length)return;const index=current.ids.indexOf(target);if(index<0)return;current.index=index;current.indexStamp=stamp();persist();render(true);}
 function render(scroll=false){
  const s=current;if(!s)return home();
@@ -205,6 +250,11 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(
  if(act==="home"){close();home();return}
  if(act==="choose"){choose(id);return}
  if(act==="random"){choose("random");return}
+ if(act==="wronglog"){wrongLogPage=0;wrongHistory();return}
+ if(act==="wronglogfilter"){wrongLogFilter=id;wrongLogPage=0;wrongHistory();return}
+ if(act==="wronglogpage"){wrongLogPage=Math.max(0,wrongLogPage+Number(id));wrongHistory();return}
+ if(act==="historyretry"){const ids=unique(wrongEvents().map(r=>r.qid));if(ids.length)start("history","practice",ids,"历史错题重练");return}
+ if(act==="historyone"){if(byId[id])start("history","practice",[id],"历史错题 · 单题重练");return}
  if(act==="cancel"){close();return}
  if(act==="homefilter"){homeFilter=id;home();return}
  if(act==="resume"||act==="resumeid"){const s=saved.sessions[act==="resume"?saved.last:id];if(s){close();setSession(s);filter="all";render(true)}return}
